@@ -258,7 +258,7 @@ function StashPanel(props: StashProps): any {
         h("div", { className: "lo-stash-head" },
           h("span", { className: "lo-stash-title" }, t("stash.title")),
           h("span", { className: "lo-stash-count" }, t("stash.count").replace("{count}", query ? visible.length + " / " + rows.length : String(rows.length))),
-          h("button", { type: "button", className: "lo-stash-close", onClick: closeStash, title: t("action.close") }, "\u00d7")
+          h("button", { type: "button", className: "lo-stash-close", onClick: closeStash, title: t("action.close"), "aria-label": t("action.close") }, "\u00d7")
         ),
         h("div", { className: "lo-stash-sorts" },
           SORT_MODES.map(function (item: string) {

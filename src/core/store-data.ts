@@ -58,13 +58,196 @@ function clearAllFresh(): void {
 }
 
 /**
- * 存下来的预设名（按名字排序，列表才稳定）。
+ * 某一处位置里「新」的行数。
+ *
+ * 标题行的「N 个新按钮」角标靠它算总数，卡片里的红名仍按行判（见 `isFreshRow`）。
+ *
+ * @param keys 从 `freshRowKeys()` 取到的那一份键快照。
+ * @param scope 槽位 key。
+ * @returns 这一处位置里标着「新」的行数。
+ */
+function freshCountIn(keys: string[], scope: string): number {
+  const prefix = scope + ":";
+  let count = 0;
+  let i;
+  for (i = 0; i < keys.length; i++) if (keys[i].indexOf(prefix) === 0) count += 1;
+  return count;
+}
+
+/**
+ * 当前所有「新」行的键（`scope:id`）快照，供各处按前缀统计。
+ *
+ * @returns 键的副本：调用方遍历时不会被别人的清理打断。
+ */
+function freshRowKeys(): string[] {
+  return Object.keys(__fresh);
+}
+
+/**
+ * 把一份预设覆盖到的行从「新」里划掉（应用 / 覆盖预设时调用）。
+ *
+ * @param preset 刚应用或刚覆盖的那份快照。
+ */
+function clearFreshOfPreset(preset: PresetData): void {
+  const scopes = Object.keys(preset.order || {});
+  let i;
+  for (i = 0; i < scopes.length; i++) {
+    const ids = preset.order[scopes[i]] || [];
+    let j;
+    for (j = 0; j < ids.length; j++) clearFreshRow(scopes[i], ids[j]);
+  }
+  const hidden = Object.keys(preset.hidden || {});
+  for (i = 0; i < hidden.length; i++) {
+    const at = hidden[i].indexOf(":");
+    if (at > 0) clearFreshRow(hidden[i].slice(0, at), hidden[i].slice(at + 1));
+  }
+  const intoMore = Object.keys(preset.intoMore || {});
+  for (i = 0; i < intoMore.length; i++) {
+    const at = intoMore[i].indexOf(":");
+    if (at > 0) clearFreshRow(intoMore[i].slice(0, at), intoMore[i].slice(at + 1));
+  }
+}
+
+/**
+ * 存下来的预设名：先按用户排好的显示顺序，再接上没列到的（按名字排序，列表才稳定）。
  *
  * 内置的「默认」不在这里：它不是存下来的一份，而是当前布局的镜像（见 `defaultPreset`）。
+ *
+ * @param state 当前状态。
+ * @returns 预设名列表。
  */
 function presetNames(state: PluginState): string[] {
   const map = state.presets || {};
-  return Object.keys(map).sort();
+  const out: string[] = [];
+  const wanted = state.options.presetOrder || [];
+  let i;
+  for (i = 0; i < wanted.length; i++) {
+    const name = wanted[i];
+    if (!name || !Object.prototype.hasOwnProperty.call(map, name)) continue;
+    if (out.indexOf(name) < 0) out.push(name);
+  }
+  const rest = Object.keys(map).sort();
+  for (i = 0; i < rest.length; i++) if (out.indexOf(rest[i]) < 0) out.push(rest[i]);
+  return out;
+}
+
+/**
+ * 把预设的显示顺序记进 `options.presetOrder`（列表里 ↑↓ 用的就是它）。
+ *
+ * @param state 当前状态，原地改写 `presetOrder`。
+ * @param names 新的完整顺序。
+ */
+function writePresetOrder(state: PluginState, names: string[]): void {
+  state.options.presetOrder = names.slice();
+}
+
+/**
+ * 预设改名：名字写进 `presets`，显示顺序里原位替换，正停在这套上时 `activePreset` 跟着改。
+ *
+ * @param state 当前状态，原地改写。
+ * @param from 旧名字。
+ * @param to 新名字（调用方已去掉首尾空白）。
+ * @returns 改成了 true；重名、空名字、名字不存在都返回 false。
+ */
+function renamePreset(state: PluginState, from: string, to: string): boolean {
+  const map = state.presets || {};
+  if (!from || !to || from === to) return false;
+  if (!Object.prototype.hasOwnProperty.call(map, from)) return false;
+  if (Object.prototype.hasOwnProperty.call(map, to)) return false;
+  map[to] = map[from];
+  delete map[from];
+  const order = state.options.presetOrder || [];
+  const at = order.indexOf(from);
+  if (at >= 0) order[at] = to;
+  else order.push(to);
+  state.options.presetOrder = order;
+  if (state.activePreset === from) state.activePreset = to;
+  return true;
+}
+
+/**
+ * 删掉一套预设：快照、显示顺序、以及「正停在这套上」都要一起收干净。
+ *
+ * @param state 当前状态，原地改写。
+ * @param name 要删的预设名。
+ * @returns 删掉了 true；本来就没有返回 false。
+ */
+function deletePreset(state: PluginState, name: string): boolean {
+  const map = state.presets || {};
+  if (!name || !Object.prototype.hasOwnProperty.call(map, name)) return false;
+  delete map[name];
+  state.options.presetOrder = (state.options.presetOrder || []).filter(function (one: string): boolean {
+    return one !== name;
+  });
+  if (state.activePreset === name) state.activePreset = "";
+  return true;
+}
+
+/**
+ * 按方向取目标预设名：内置「默认」与已存的预设连成一个环，`+1` / `-1` 两端都绕回「默认」；
+ * 一套预设都没存时返回 null。
+ *
+ * @param state 当前状态，只读。
+ * @param delta 方向：`1` 下一套、`-1` 上一套。
+ */
+function stepPresetName(state: PluginState, delta: number): string | null {
+  const names = presetNames(state);
+  if (names.length === 0) return null;
+  const ring = [""].concat(names);
+  const at = ring.indexOf(state.activePreset || "");
+  const pos = at < 0 ? 0 : at;
+  return ring[(pos + delta + ring.length) % ring.length];
+}
+
+/**
+ * 套用指定名字的预设并给回执；空串表示内置「默认」——它就是这份存档自己记着的布局。
+ */
+function applyPresetName(store: StoreHandle, name: string): void {
+  const current = store.get();
+  if (name === "") {
+    const base = current.defaultPreset;
+    if (!base) {
+      sayNotice(t("preset.switch.none"), "error");
+      return;
+    }
+    store.update(function (state: PluginState): void {
+      applyPreset(state, base);
+      state.activePreset = "";
+    });
+    clearFreshOfPreset(base);
+    notifyRevision();
+    sayNotice(t("preset.switch.done") + " " + t("preset.default"), "ok");
+    return;
+  }
+  const preset = current.presets[name];
+  if (!preset) return;
+  store.update(function (state: PluginState): void {
+    applyPreset(state, preset);
+    state.activePreset = name;
+  });
+  clearFreshOfPreset(preset);
+  notifyRevision();
+  sayNotice(t("preset.switch.done") + " " + name, "ok");
+}
+
+/** 沿环切一套预设（快捷键用）：`delta` 为 1 往后、-1 往前。 */
+function switchPreset(store: StoreHandle, delta: number): void {
+  const name = stepPresetName(store.get(), delta);
+  if (name === null) {
+    sayNotice(t("preset.switch.none"), "error");
+    return;
+  }
+  applyPresetName(store, name);
+}
+
+/** 切到下一套预设（快捷键用）。 */
+function applyNextPreset(store: StoreHandle): void {
+  switchPreset(store, 1);
+}
+
+/** 切到上一套预设（快捷键用，用户 m03126）。 */
+function applyPrevPreset(store: StoreHandle): void {
+  switchPreset(store, -1);
 }
 
 /**

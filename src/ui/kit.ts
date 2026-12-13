@@ -45,6 +45,8 @@ interface CardProps {
 interface ChipProps {
   active?: boolean;
   title?: string;
+  // 读屏与键盘用户听到 / 看到的名称。只写符号（如「×」）的按钮必须传它，否则可访问名就是那个符号。
+  ariaLabel?: string;
   disabled?: boolean;
   onClick?: (event: any) => void;
   children?: any;
@@ -55,6 +57,8 @@ interface BtnProps {
   size?: string;
   disabled?: boolean;
   title?: string;
+  // 读屏可访问名：按钮正文只有符号或图标时（↑↓、×）必须传它，title 只补悬停提示。
+  ariaLabel?: string;
   // 两步确认的「已上膛」状态，只由 ConfirmBtn 传；样式表据此染色。
   armed?: boolean;
   // 文案前的图标（构建期内联的 <svg> 文档），见 Icon。

@@ -29,11 +29,15 @@ const BUILD_ORDER = [
   "shared/icons.ts",
   "shared/locale.ts",
   "core/store.ts",
+  // 多窗口同步通道（BroadcastChannel）：纯函数，store-runtime 里创建 store 时调用
+  "core/store-sync.ts",
   // store 的其余部分：重渲染总线与撤销栈、分类判定、「更多」、写操作、会话内的新行与预设
   "core/store-runtime.ts",
   "core/store-kinds.ts",
   "core/store-more.ts",
   "core/store-edit.ts",
+  // 顺序协调（写回保存顺序、按组 / 按可见列表挪行）：store-edit 里那几件太长，拆出来单独放
+  "core/store-order.ts",
   "core/store-data.ts",
   // 悬浮启动器的几何与命中：只依赖 constants.ts，排在 dom-rows.ts 之前
   "core/launcher-geom.ts",
@@ -54,6 +58,8 @@ const BUILD_ORDER = [
   "core/stash-prune.ts",
   // 「新按钮」提醒与失效清理用的是同一份证据，紧跟在它后面
   "core/fresh-rows.ts",
+  // 诊断报告：读台账 / 投影记忆 / 收纳与右栏注册表，排在它们全部之后
+  "core/diag.ts",
   "core/organizer.ts",
   // 三个拖拽控制器共用的手势管线，排在它们之前
   "drag/drag-frame.ts",
@@ -69,7 +75,10 @@ const BUILD_ORDER = [
   "ui/config-actions.ts",
   "ui/scope-card.ts",
   "ui/shortcut-card.ts",
+  // 「快捷键」卡片里两条键盘命令共用的键帽行：录制、校验、恢复默认只写这一份。
+  "ui/key-cap-row.ts",
   "ui/presets-card.ts",
+  "ui/diag-page.ts",
   "ui/settings-page.ts",
   "ui/stash.ts",
   "ui/stash-panel.ts",
@@ -179,6 +188,15 @@ const constVersion = /const PLUGIN_VERSION = "([^"]+)"/.exec(readFileSync(join(s
 if (!constVersion) fail("src/shared/constants.ts has no PLUGIN_VERSION");
 if (constVersion[1] !== pkgVersion) {
   fail(`PLUGIN_VERSION ${constVersion[1]} does not match package.json ${pkgVersion}`);
+}
+
+// 宿主版本下限同样两处（constants.ts 的 PLUGIN_ENGINE 与 package.json 的 engines.dsh）：
+// 一处改了另一处没改，装出来的包会在自检里显示错的下限，构建时先对一遍。
+const pkgEngine = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).engines || {};
+const constEngine = /const PLUGIN_ENGINE = "([^"]+)"/.exec(readFileSync(join(srcDir, "shared/constants.ts"), "utf8"));
+if (!constEngine) fail("src/shared/constants.ts has no PLUGIN_ENGINE");
+if (constEngine[1] !== pkgEngine.dsh) {
+  fail(`PLUGIN_ENGINE ${constEngine[1]} does not match package.json engines.dsh ${pkgEngine.dsh}`);
 }
 
 const modules = BUILD_ORDER.map((rel) => {

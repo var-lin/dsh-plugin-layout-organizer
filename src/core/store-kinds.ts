@@ -1,14 +1,46 @@
 // 分类与行级判定：官方/第三方、行键、分隔线、收起与「进更多」。
 /**
- * 右侧栏卡片的官方判定：`kind -> 是否官方`，由宿主注册表里的 `providerId` 动态写入。
+ * 官方判定：看注册方包名是不是 `@deepseek-ai/` 作用域。
  *
- * 固定名单只认得发布时那几张卡；DSH 0.2.2 新增「代码审查和变更」后，新卡没有名单可查，
- * 就会被当成第三方（用户 m00004）。宿主注册表虽没有官方字段，但 `providerId` 是注册方包名：
- * 官方包都以 `@deepseek-ai/` 开头，第三方插件带自己的包名。按它判，新增的官方卡不必再改名单。
+ * 官方从 0.2.2 起把功能拆成独立包发布，0.3.0-rc.1 更是连「代码评审」「会话检查器」「时间线」
+ * 这类可选项也做成同一作用域下的官方包（`dsh-experimental-client-ui-forge` 等）。静态 id 名单
+ * 追不上这种节奏，`providerId` / Loader 包名却是现成的正证据（用户 m00004、m00047）：
+ * 同一个作用域发出来的就是官方，第三方插件只能带自己的作用域或裸包名。
  *
- * 只在注册表真的给出 `providerId` 时写：老宿主没有这个字段，仍走 `OFFICIAL_IDS` 兜底。
+ * 两处来源：右栏 guide 注册表给的 `providerId`（`noteRightKindOfficial`），
+ * 以及槽位台账里宿主的 `entry.module`（`noteRowPackage`）。老宿主两样都没有时仍走静态名单兜底。
  */
 const rightKindOfficial: Record<string, boolean> = {};
+/** `scope:id` → 是否官方，由槽位台账的 Loader 包名动态写入。 */
+const rowOfficial: Record<string, boolean> = {};
+/** `scope:id` → 注册方包名（官方与第三方都记），只给诊断页展示用。 */
+const rowPackage: Record<string, string> = {};
+/** 右栏 kind → 注册方包名，同样只给诊断页。 */
+const rightKindPackage: Record<string, string> = {};
+
+/**
+ * 包名是否属于官方作用域。
+ *
+ * @param name 包名。
+ * @returns 是官方包时为真。
+ */
+function isOfficialPackage(name: string): boolean {
+  return name.indexOf("@deepseek-ai/") === 0;
+}
+
+/**
+ * 记下一条槽位记录的注册方包名，官方才写（看得出「非官方」时不写，留给静态名单兜底）。
+ *
+ * @param scope 位置。
+ * @param id 行 id。
+ * @param name 宿主 Loader 登记的包名。
+ */
+function noteRowPackage(scope: string, id: string, name: string): void {
+  if (!scope || !id || !name) return;
+  const key = rowKey(scope, id);
+  rowPackage[key] = name;
+  if (isOfficialPackage(name)) rowOfficial[key] = true;
+}
 
 /**
  * 记下一张右侧栏卡片的注册方，供 `kindOf` 动态判官方。
@@ -18,10 +50,31 @@ const rightKindOfficial: Record<string, boolean> = {};
  */
 function noteRightKindOfficial(kind: string, providerId: string): void {
   if (!kind || !providerId) return;
-  // 只认 DSH 核心客户端 UI 包（files / browser / terminal 这类）。
-  // 实验包、开发工具包即使同属 @deepseek-ai/ 也不算官方——它们和用户自己装的插件一样是可选件；
-  // forge-panel 这种随版本新增的官方卡片由静态名单兜底。
-  if (providerId.indexOf("@deepseek-ai/dsh-client-ui-") === 0) rightKindOfficial[kind] = true;
+  rightKindPackage[kind] = providerId;
+  // 官方作用域下的包一律算官方，包括实验包与会话检查器这类可选件：它们随 DSH 发布，
+  // 和第三方插件（自己的作用域 / 裸包名）不是一回事（用户 m00047）。
+  if (isOfficialPackage(providerId)) rightKindOfficial[kind] = true;
+}
+
+/**
+ * 取一条行记录认到的注册方包名（诊断页用）。
+ *
+ * @param scope 位置。
+ * @param id 行 id。
+ * @returns 包名；宿主没给时返回空串。
+ */
+function rowPackageOf(scope: string, id: string): string {
+  return rowPackage[rowKey(scope, id)] || "";
+}
+
+/**
+ * 取一张右栏卡片认到的注册方包名（诊断页用）。
+ *
+ * @param kind 卡片 kind。
+ * @returns 包名；注册表没给 providerId 时返回空串。
+ */
+function rightKindPackageOf(kind: string): string {
+  return rightKindPackage[rightBaseKind(kind)] || rightKindPackage[kind] || "";
 }
 
 /**
@@ -40,14 +93,16 @@ function kindOf(state: PluginState, scope: string, id: string): string {
   const manual = state.kinds[rowKey(scope, id)];
   if (manual === "official" || manual === "third") return manual;
   const official = OFFICIAL_IDS[scope] || [];
-  // 注册表给出的注册方只用于「认定官方」，不用于把静态名单里的卡片降级：
-  // 老宿主 / 异构宿主可能给出别的包名或干脆没有 providerId，静态名单仍是兜底。
   let base = id;
   if (scope === "right") {
     if (rightKindOfficial[id] === true) return "official";
     base = rightBaseKind(id);
     if (base !== id && rightKindOfficial[base] === true) return "official";
   }
+  // 台账里的 Loader 包名只用于「认定官方」，不用于把静态名单里的行降级：
+  // 老宿主 / 异构宿主可能给不出包名，静态名单仍是兜底。
+  if (rowOfficial[rowKey(scope, id)] === true) return "official";
+  if (scope === "right" && base !== id && rowOfficial[rowKey(scope, base)] === true) return "official";
   if (official.indexOf(id) >= 0) return "official";
   // 右侧边栏同 kind 的第二张卡 id 是 `kind-2`（见 collectRightUnits），判官方要看基础 kind，
   // 否则第二张「工作区文件」会被当成第三方，拖动、分隔线与改判全错。

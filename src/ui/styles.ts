@@ -273,6 +273,21 @@ const CSS_TEXT: string[] = [
   ".lo-preset-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dsw-alias-label-primary)}",
   // 内置的「默认」那一行：它是当前布局本身（不进存档、不可应用也不可删除），用次级色读作基准而不是一条待办。
   ".lo-preset-row-base .lo-preset-name{color:var(--dsw-alias-label-secondary);font-weight:600}",
+  // 预设行的动作区：↑ ↓ 改名 导出 应用 删除（用户要求「预设强化」后新增）。
+  ".lo-preset-acts{display:flex;align-items:center;gap:4px;flex:0 0 auto}",
+  // 就地改名：宽度和名字那格对齐，不把动作区挤到下一行。
+  "input.lo-preset-rename{flex:1 1 auto;min-width:0;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-brand-primary);border-radius:7px;background:var(--dsw-alias-bg-base);font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);outline:none}",
+  // 导入片段：和列表之间用一条细线隔开，提示在上、等宽字输入框居中、按钮靠右。
+  ".lo-preset-import{margin-top:2px;padding:12px 14px 14px;border-top:1px solid var(--dsw-alias-border-l2)}",
+  ".lo-preset-import .lo-preset-note{padding:0 0 8px}",
+  ".lo-preset-import-box{display:flex;flex-direction:column;gap:8px}",
+  "textarea.lo-preset-import-text{display:block;box-sizing:border-box;width:100%;min-height:76px;max-height:220px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary);resize:vertical}",
+  "textarea.lo-preset-import-text::placeholder{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}",
+  "textarea.lo-preset-import-text:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:-1px}",
+  ".lo-preset-import-act{display:flex;align-items:center;justify-content:flex-end;gap:10px}",
+  // 「新按钮」角标：挂在「位置管理」分页上，数字小、不抢标题行的位置（用户要求「新按钮汇总入口」后新增）。
+  ".lo-tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--dsw-alias-state-error-primary,#e03131);color:#fff;font-size:10px;font-weight:700;line-height:1}",
+  ".lo-diag-text{margin:0;padding:0 14px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:440px;overflow:auto;color:var(--dsw-alias-label-primary);user-select:text}",
   // 行首图标固定 16px 见方：画 svg 还是画名字首字，后面文字的左边缘都在同一个位置。
   ".lo-row-ico{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;overflow:hidden;border-radius:4px;color:var(--dsw-alias-label-secondary)}",
   ".lo-row-ico>svg{width:16px;height:16px}",

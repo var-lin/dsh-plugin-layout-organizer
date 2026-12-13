@@ -12,6 +12,10 @@ interface SlotEntryOptions {
 
 interface SlotEntry {
   options: SlotEntryOptions;
+  // 宿主 Loader 登记这个条目的包名（`@deepseek-ai/...` 即官方）；宿主不经过 Loader 注册时没有。
+  module?: string;
+  // 诊断用的注册方名字，不是包名，只拿来在名字读不到时兜底显示。
+  registrant?: string;
   [key: string]: unknown;
 }
 
@@ -109,12 +113,13 @@ interface StateOptions {
   // 自动清除失效的收起记录：插件卸载、或那颗按钮真的不在界面上之后，「已收起的按钮」里那条
   // 记录自动删掉（见 pruneStash）。默认开。
   pruneStash: boolean;
-  // 位置管理页显不显示「布局预设」那张卡片；默认开。关掉只是不显示，已存的预设不删。
   // 分开收纳：打开时侧边栏的行只进侧边栏「更多」、对话区的行只进对话「更多」、右侧边栏的行只进右侧栏「更多工具」；关闭时三处共用一份清单。
   separateMore: boolean;
-  // 「更多」菜单里画不画官方 / 第三方分隔线；与 `showDivider` 各管各的。
   // 每个「有下属行」的折叠键（如 allowDragOfficial / showDivider）-> 是否折叠；缺省视为展开。
   collapsed: Record<string, boolean>;
+  // 预设列表的显示顺序（预设名）。没列到的新预设排在末尾、按名字排；与预设快照本身分开，
+  // 因为改名不该动布局、删预设也该顺手从这张表里划掉。
+  presetOrder: string[];
   // 两个鼠标手势的前缀：「收起 / 恢复」= 前缀 + 手势键，「进更多 / 出更多」= 前缀 + 手势键。
   // 只存修饰键（control / alt / shift / meta），鼠标键另存（left / right），两项不能占同一个组合。
   gestureStash: string[];
@@ -187,11 +192,4 @@ interface StoreHandle {
 interface Pair {
   id: string;
   el: HTMLElement | null;
-}
-
-// 按下但还没超过拖动阈值的候选行；起点坐标用来算位移。
-interface DragPending {
-  row: HTMLElement;
-  x: number;
-  y: number;
 }

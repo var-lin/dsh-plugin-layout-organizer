@@ -116,9 +116,10 @@ function RowItem(props: RowItemProps): any {
       }, entry.label),
       h("span", { className: "lo-row-id" }, entry.id)
     ),
-    h(Btn, { act: "kind", onClick: props.onToggleKind, disabled: props.kindLocked === true, title: props.kindLocked ? t("action.kindBlocked") : t("action.toggleKind") }, props.kind === "official" ? t("kind.official") : t("kind.third")),
-    h(Btn, { act: "up", size: "icon", onClick: props.onUp, disabled: !props.canUp, title: t("action.up") }, "\u2191"),
-    h(Btn, { act: "down", size: "icon", onClick: props.onDown, disabled: !props.canDown, title: t("action.down") }, "\u2193"),
+    // 只画符号的按钮补 aria-label：读屏读到「↑」不再需要猜这是「上移」还是「收起」。
+    h(Btn, { act: "kind", onClick: props.onToggleKind, disabled: props.kindLocked === true, ariaLabel: t("action.toggleKind"), title: props.kindLocked ? t("action.kindBlocked") : t("action.toggleKind") }, props.kind === "official" ? t("kind.official") : t("kind.third")),
+    h(Btn, { act: "up", size: "icon", onClick: props.onUp, disabled: !props.canUp, ariaLabel: t("action.up"), title: t("action.up") }, "\u2191"),
+    h(Btn, { act: "down", size: "icon", onClick: props.onDown, disabled: !props.canDown, ariaLabel: t("action.down"), title: t("action.down") }, "\u2193"),
     // 「进更多」排在「收起」之前：一级比一级退得更远，与右键菜单同一顺序（见 menuActionsFor）。
     // 两个动作都不用实心底色：收起 / 恢复这一对原本就靠文字说清方向，多一块实心黑只会让
     // 同一行的四个按钮看起来三六九等（用户图3 反馈）。
@@ -128,6 +129,7 @@ function RowItem(props: RowItemProps): any {
       // 同上：收进悬浮框的行，「恢复」这颗按钮保持醒目。
       lit: props.hidden,
       variant: props.hidden ? "soft" : undefined,
+      ariaLabel: props.hidden ? t("action.restore") : t("action.stash"),
       onClick: props.onToggleHidden,
       title: props.hidden ? t("action.restore") : t("action.stash")
     }, props.hidden ? t("action.restore") : t("action.stash"))

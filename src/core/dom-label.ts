@@ -100,6 +100,18 @@ function rightTitleOf(entry: { title?: unknown }): string {
   }
 }
 
+// 注册表一轮读一次就够了：投影、设置页、收纳包、清理各调一次 `rightCardList`，
+// 每次都要两趟 `ctx.get` + `guide()` + 逐条遍历；卡片多的时候这是每轮投影 N+1 次穿透
+// （`rightTabLabel` 还会按行再调一遍）。缓存由调度中枢每轮开头清一次（`resetRightCards`）。
+let rightCardsCache: Array<{ id: string; label: string }> | null = null;
+
+/**
+ * 作废右栏卡片的缓存：每轮投影开头调一次，插件新注册的卡片当轮就能列出来。
+ */
+function resetRightCards(): void {
+  rightCardsCache = null;
+}
+
 /**
  * 宿主注册的右侧栏卡片：id 取 tab kind（同 kind 依次加 `-2` 序号），名字取注册标题。
  *
@@ -111,21 +123,9 @@ function rightTitleOf(entry: { title?: unknown }): string {
  * @param ctx 上下文。
  * @returns 卡片 id 与名字；老宿主没有注册表时为空数组。
  */
-// 注册表一轮读一次就够了：投影、设置页、收纳包、清理各调一次 `rightCardList`，
-  // 每次都要两趟 `ctx.get` + `guide()` + 逐条遍历；卡片多的时候这是每轮投影 N+1 次穿透
-  // （`rightTabLabel` 还会按行再调一遍）。缓存由调度中枢每轮开头清一次（`resetRightCards`）。
-  let rightCardsCache: Array<{ id: string; label: string }> | null = null;
-
-  /**
-   * 作废右栏卡片的缓存：每轮投影开头调一次，插件新注册的卡片当轮就能列出来。
-   */
-  function resetRightCards(): void {
-    rightCardsCache = null;
-  }
-
-  function rightCardList(ctx: CtxLike): Array<{ id: string; label: string }> {
-    if (rightCardsCache) return rightCardsCache;
-    const list = rightGuideEntries(ctx);
+function rightCardList(ctx: CtxLike): Array<{ id: string; label: string }> {
+  if (rightCardsCache) return rightCardsCache;
+  const list = rightGuideEntries(ctx);
   const out: Array<{ id: string; label: string }> = [];
   const seen: Record<string, number> = {};
   let i: number;

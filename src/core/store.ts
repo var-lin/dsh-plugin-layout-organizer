@@ -1,4 +1,3 @@
-// 状态形状见 `src/types/state.ts`。
 // 状态形状见 `src/types/state.ts`（StateOptions / PluginState / StoreHandle 只声明一处，
 // 这里引用的就是那几份全局声明）。
 
@@ -31,7 +30,9 @@ function defaultState(): PluginState {
       gestureMoreButton: "right",
       launcherSide: LAUNCHER_SIDE_DEFAULT,
       // null 表示「顶栏下方紧跟的位置」；数字表示距窗口顶部的像素距离。
-      launcherY: null
+      launcherY: null,
+      // 预设列表的显示顺序，出厂按名字排（见 presetNames）。
+      presetOrder: []
     },
     order: {},
     kinds: {},
@@ -108,6 +109,25 @@ function asStringMap(value: unknown): Record<string, string[]> {
     for (j = 0; j < one.length; j++) if (typeof one[j] === "string" && one[j]) kept.push(one[j] as string);
     return kept;
   });
+}
+
+/**
+ * 一个字符串数组：只收非空字符串并去重。
+ *
+ * 与 `asStringMap` 的区别是「单份列表」而不是「键 → 列表」；预设显示顺序就是这种形状。
+ *
+ * @param value 存档里的原始值。
+ * @returns 清洗后的列表；不是数组时返回空列表。
+ */
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const kept: string[] = [];
+  let i;
+  for (i = 0; i < value.length; i++) {
+    const one = value[i];
+    if (typeof one === "string" && one && kept.indexOf(one) < 0) kept.push(one);
+  }
+  return kept;
 }
 
 // 只收显式布尔值，`false` 也要留下：分隔线与折叠状态都是「记下来才生效」的开关，
@@ -242,6 +262,10 @@ function normalizeState(raw: unknown): PluginState {
   // 「见过哪些按钮」与预设都是用户自己攒下来的东西，读不出来就当没有，不影响布局本身。
   base.known = asNumberMap(source.known);
   base.presets = asPresets(source.presets);
+  // 预设显示顺序：只留还存在的预设名；表里没列到的（新存的、导入的）由 presetNames 补到末尾。
+  base.options.presetOrder = asStringList(options.presetOrder).filter(function (name: string): boolean {
+    return Object.prototype.hasOwnProperty.call(base.presets, name);
+  });
   // 停在哪套预设上：读不出这套预设就算停在默认（否则「当前这套」会是幽灵，应用按钮全亮着）。
   const active = source.activePreset;
   base.activePreset = typeof active === "string" && active && Object.prototype.hasOwnProperty.call(base.presets, active) ? active : "";
@@ -266,37 +290,4 @@ function normalizeState(raw: unknown): PluginState {
     }
   }
   return base;
-}
-
-function readState(): PluginState {
-  try {
-    const text = window.localStorage.getItem(STORAGE_KEY);
-    if (text) return normalizeState(JSON.parse(text));
-    // 当前键读不到：可能是刚从旧版本升级上来，试一遍旧键。读得出来就升格到当前键并删掉旧键
-    // （留着也没人读，只会越攒越多）。旧键坏掉不影响继续找更早的那一个。
-    let i;
-    for (i = 0; i < LEGACY_STORAGE_KEYS.length; i++) {
-      const legacyKey = LEGACY_STORAGE_KEYS[i];
-      const legacyText = window.localStorage.getItem(legacyKey);
-      if (!legacyText) continue;
-      let migrated: PluginState;
-      try {
-        const parsed = JSON.parse(legacyText) as PluginState | null;
-        // 版本比当前还新的旧键（装过更新的实验版）不认，直接跳过：拿它当本版状态会读错字段。
-        if (!parsed || typeof parsed.version !== "number" || parsed.version > STATE_VERSION) continue;
-        migrated = normalizeState(parsed);
-      } catch (err) {
-        if (typeof console !== "undefined") console.warn("[layout-organizer] legacy state read failed:", legacyKey, err);
-        continue;
-      }
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      window.localStorage.removeItem(legacyKey);
-      return migrated;
-    }
-    return defaultState();
-  } catch (err) {
-    // 存档解析不了（手改坏了、别的版本写的、localStorage 被禁）：退回出厂状态，至少留一条可查的记录。
-    if (typeof console !== "undefined") console.warn("[layout-organizer] state read failed:", err);
-    return defaultState();
-  }
 }

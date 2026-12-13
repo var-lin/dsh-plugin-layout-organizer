@@ -58,13 +58,22 @@ function collectSidebarUnits(): RowUnit[] | null {
     // 按容器里的先后收，行的顺序才和屏幕上一致；合成 id 只发给真正认出来的合成行。
     const synthetic = SYNTHETIC_IDS.sidebar || [];
     const kids = elementChildren(list);
+    // 0.3.0-rc.1 的宿主不再往面板行里挂 `data-slot` 出口（它按 usePanels 快照直画行），
+    // 出口反查整条失效。这时「更多」只能靠包裹层的 `moreAnchor` 类名认；类名也读不到时
+    // 退一步认列表最后一项里的菜单按钮（「更多」永远排在所有面板行之后）。
+    const outletFree = panelRows.length === 0;
     let next = 0;
     for (let i = 0; i < kids.length; i++) {
       const kid = kids[i];
       // 「更多」的包裹层：里面是带 aria-haspopup 的菜单按钮，这一处槽位才挂可展开菜单。
       // 面板行自己也可能带弹出菜单，能认到 panellist 出口的那一行就不算「更多」。
       const slotOutlet = kid.querySelector('[data-slot="sidebar.panellist"]');
-      if (!slotOutlet && (isMenuTrigger(kid) || String(kid.className || "").indexOf("moreAnchor") >= 0)) {
+      const moreAnchor = String(kid.className || "").indexOf("moreAnchor") >= 0;
+      const lastTrigger = i === kids.length - 1 && isMenuTrigger(kid);
+      // 有出口的宿主照旧按「没有出口的菜单包裹层」认；没有出口的宿主只认 moreAnchor 类名，
+      // 类名也读不到时才退到「最后一项里的菜单按钮」——面板行自己带弹出菜单时不会误判成「更多」。
+      const isMore = !slotOutlet && (moreAnchor || (outletFree ? lastTrigger : isMenuTrigger(kid)));
+      if (isMore) {
         // 宿主确实画了「更多」——这扇菜单存在，把能力闸门打开（见 moreAvailableFor）。
         noteMoreAvailable("sidebar");
         units.push({ el: kid, id: synthetic[next] !== undefined ? synthetic[next] : "sidebar-" + next });
@@ -77,7 +86,9 @@ function collectSidebarUnits(): RowUnit[] | null {
       }
       // 官方改版给面板行套壳时，认得出里面的面板行就按包裹层算一行，不至于整条掉出去。
       const inner = kid.querySelector("button") as HTMLElement | null;
-      if (inner && panelRows.indexOf(inner) >= 0) units.push({ el: kid, id: null });
+      // 0.3.0-rc.1 没有出口可认，只要包裹层里包着行按钮就整层算一行：这层才是列表的 flex 子项，
+      // 投影写 order 的也正是它。菜单包裹层已在上面认走，这里收不到「更多」。
+      if (inner && (outletFree || panelRows.indexOf(inner) >= 0)) units.push({ el: kid, id: null });
     }
     // 出口反查到的面板行不在这个容器里时（宿主把某几行挪出列表），补在列表行之后：
     // 少列一行就等于那一行从插件里消失，宁可多收也不要漏收。

@@ -128,7 +128,7 @@ function ScopeActionsMenu(props: ScopeActionsProps): any {
   }
   const hasMoreScope = moreScopeOk(scope);
 
-  function toggle(event: any): void {
+  function toggle(): void {
     if (open) {
       setOpen(false);
       return;

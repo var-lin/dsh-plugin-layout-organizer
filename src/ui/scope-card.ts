@@ -198,10 +198,17 @@ function ScopeCard(props: ScopeCardProps): any {
   // 搜索时标题本身也算命中：输入「侧边栏」整张卡片留下，输入某个按钮名只留那一行。
   const hitAll = !query || hitQuery(title, query);
   const shown: ScopeEntry[] = [];
+  const shownIds: string[] = [];
   let i: number;
   for (i = 0; i < entries.length; i++) {
-    if (hitAll || hitQuery(entries[i].label, query) || hitQuery(entries[i].id, query)) shown.push(entries[i]);
+    if (hitAll || hitQuery(entries[i].label, query) || hitQuery(entries[i].id, query)) {
+      shown.push(entries[i]);
+      shownIds.push(entries[i].id);
+    }
   }
+  // 搜索把列表筛成子集时，↑ / ↓ 只在子集里换位（否则按完整顺序找邻居会把它挪到看不见的地方）；
+  // 标题命中（整张卡片都算命中）时子集就是全表，仍走原来的分组内移动。
+  const filtered = !!query && !hitAll;
   // 搜索没有命中这个位置时整张卡片让位，避免一屏空卡片。
   if (!entriesHit(entries, title, query)) return null;
 
@@ -237,8 +244,9 @@ function ScopeCard(props: ScopeCardProps): any {
     // 名称区能否点击跳转：与收纳包同一把尺子（见 rowNavigable），界面上点不动的行这里也灰着。
     const canOpen = rowNavigable(scope, id);
     const openTitle = canOpen ? t("action.goto") : t("action.static");
-    const index = mixed ? entries.indexOf(entry) : groupIndex[group]++;
+    const index = filtered ? shownIds.indexOf(id) : mixed ? entries.indexOf(entry) : groupIndex[group]++;
     const total = (mixed ? entries.length : groupTotal[group]) - ((mixed || group === pinnedGroup) && pinnedShown ? 1 : 0);
+    const shownTotal = filtered ? shownIds.length - (pinnedShown ? 1 : 0) : total;
     rows.push(h(RowItem, {
       key: rowKey(scope, id),
       entry: entry,
@@ -253,7 +261,7 @@ function ScopeCard(props: ScopeCardProps): any {
       draggable: !isMoreEntry(scope, id),
       kindLocked: isMoreEntry(scope, id),
       canUp: !isMoreEntry(scope, id) && index > 0,
-      canDown: !isMoreEntry(scope, id) && index < total - 1,
+      canDown: !isMoreEntry(scope, id) && index < shownTotal - 1,
       canOpen: canOpen,
       openTitle: openTitle,
       onOpen: function () {
@@ -267,14 +275,22 @@ function ScopeCard(props: ScopeCardProps): any {
       },
       onUp: function () {
         store.update(function (next: PluginState) {
-          // 混合排序下整条 scope 就是一个组（"all"），moveRow 只认 official / third。
-          moveRow(next, scope, id, -1, listGroup === "all" ? undefined : listGroup);
+          if (filtered) {
+            moveRowInList(next, scope, id, -1, shownIds);
+          } else {
+            // 混合排序下整条 scope 就是一个组（"all"），moveRow 只认 official / third。
+            moveRow(next, scope, id, -1, listGroup === "all" ? undefined : listGroup);
+          }
         });
         markRowSeen(scope, id);
       },
       onDown: function () {
         store.update(function (next: PluginState) {
-          moveRow(next, scope, id, 1, listGroup === "all" ? undefined : listGroup);
+          if (filtered) {
+            moveRowInList(next, scope, id, 1, shownIds);
+          } else {
+            moveRow(next, scope, id, 1, listGroup === "all" ? undefined : listGroup);
+          }
         });
         markRowSeen(scope, id);
       },

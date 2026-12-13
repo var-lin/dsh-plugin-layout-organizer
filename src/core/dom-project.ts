@@ -173,6 +173,11 @@ function rowFallbackLabel(scope: string, entry: LedgerEntry | null | undefined, 
       return rowDomLabel(el);
     },
     function () {
+      // Loader 包名比 `registrant` 更像名字：`registrant` 是宿主的诊断标签（常是 fiber 名），
+      // 拿它当行名只会显示 `Nv` 这种词（用户 m00047 那轮顺带修正）。
+      return entry && entry.module ? entry.module : "";
+    },
+    function () {
       return entry && entry.registrant ? entry.registrant : "";
     },
   ]);

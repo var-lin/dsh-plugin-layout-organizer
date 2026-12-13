@@ -70,6 +70,49 @@ for (const reg of env.registrations) {
   }
 }
 
+// 0.3.0-rc.1 的侧边栏不再往面板行里挂 `data-slot` 出口：投影必须靠 nav.panelList 的包裹层认行
+// 并照样打上标记。这一段用没有出口的 DOM 锁住那条兜底路径（回归夹具）。
+{
+  const nav = env.document.createElement("nav");
+  nav.className = "panelList";
+  function wrapRow(text) {
+    const wrap = env.document.createElement("div");
+    const btn = env.document.createElement("button");
+    btn.textContent = text;
+    wrap.appendChild(btn);
+    nav.appendChild(wrap);
+    return wrap;
+  }
+  const rows = ["插件", "自动化任务", "SSH"].map(wrapRow);
+  const more = env.document.createElement("div");
+  more.className = "moreAnchor";
+  const moreBtn = env.document.createElement("button");
+  moreBtn.setAttribute("aria-haspopup", "menu");
+  more.appendChild(moreBtn);
+  nav.appendChild(more);
+  env.body.appendChild(nav);
+  env.flushFrames(10);
+  const marked = rows.filter(function (el) {
+    return el.hasAttribute("data-lo-row");
+  });
+  const ids = marked.map(function (el) {
+    return el.getAttribute("data-lo-id");
+  });
+  if (marked.length !== 3) {
+    console.error("FAIL: outlet-free sidebar collected " + marked.length + "/3 panel rows (dom-rows.ts wrapper fallback)");
+    process.exit(1);
+  }
+  if (ids.join(",") !== "plugins,schedules,ssh") {
+    console.error("FAIL: outlet-free sidebar paired unexpected ids: " + ids.join(","));
+    process.exit(1);
+  }
+  if (!more.hasAttribute("data-lo-row")) {
+    console.error("FAIL: outlet-free sidebar did not recognise the moreAnchor row");
+    process.exit(1);
+  }
+  console.log("sidebar outlet-free fixture:", marked.length + "/3 + more");
+}
+
 // 把每个 effect 的清理函数都跑一遍，拆卸路径抛错就判失败。
 for (const e of env.effectLog) {
   if (typeof e.dispose === "function") {

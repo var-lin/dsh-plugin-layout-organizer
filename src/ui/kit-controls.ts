@@ -109,6 +109,7 @@ function Chip(props: ChipProps): any {
   return h("button", {
     type: "button",
     className: "lo-chip",
+    "aria-label": props.ariaLabel || undefined,
     "aria-pressed": props.active ? "true" : "false",
     disabled: props.disabled === true,
     onClick: props.disabled === true ? undefined : props.onClick,
@@ -120,6 +121,8 @@ function Btn(props: BtnProps): any {
   return h("button", {
     type: "button",
     className: "lo-btn",
+    // 只画符号的按钮（↑↓、×）靠它给读屏一个可读名称；有正文时不写，免得盖掉正文。
+    "aria-label": props.ariaLabel || undefined,
     "data-variant": props.variant || undefined,
     "data-size": props.size || undefined,
     "data-act": props.act || undefined,
@@ -144,7 +147,7 @@ function Btn(props: BtnProps): any {
  * @param props.iconName 图标素材名，用于按素材做光学校正。
  * @returns 按钮元素。
  */
-function ConfirmBtn(props: { label: string; confirmLabel: string; onConfirm: () => void; variant?: string; title?: string; disabled?: boolean; icon?: string; iconName?: string }): any {
+function ConfirmBtn(props: { label: string; confirmLabel: string; onConfirm: () => void; variant?: string; title?: string; ariaLabel?: string; disabled?: boolean; icon?: string; iconName?: string }): any {
   const pair = useState(false);
   const armed = pair[0];
   const setArmed = pair[1];
@@ -165,6 +168,7 @@ function ConfirmBtn(props: { label: string; confirmLabel: string; onConfirm: () 
   return h(Btn, {
     variant: props.variant,
     title: props.title,
+    ariaLabel: props.ariaLabel,
     disabled: disabled,
     armed: armed,
     icon: props.icon,

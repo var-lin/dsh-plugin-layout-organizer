@@ -8,13 +8,15 @@ import { fileURLToPath } from "node:url";
 const root = process.argv[2] ?? resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const S = join(root, "src");
 
-// store 拆成六个文件（用户 m03311），判源码形态时合起来看。
+// store 拆成八个文件（用户 m03311；本次把顺序协调拆成 store-order.ts、多窗口同步拆成 store-sync.ts），判源码形态时合起来看。
 const STORE_FILES = [
   "core/store.ts",
+  "core/store-sync.ts",
   "core/store-runtime.ts",
   "core/store-kinds.ts",
   "core/store-more.ts",
   "core/store-edit.ts",
+  "core/store-order.ts",
   "core/store-data.ts",
 ];
 function storeSource() {
@@ -49,6 +51,7 @@ const css = rd("ui/styles.ts");
 const settings = strip(rd("ui/settings-page.ts"));
 // 快捷键编辑器已从设置页拆到独立文件，卡片级断言看拆出来的那一份。
 const shortcutCard = strip(rd("ui/shortcut-card.ts"));
+const keyCapRow = strip(rd("ui/key-cap-row.ts"));
 const stash = strip(groupSource("ui/stash.ts"));
 const uiKit = strip(groupSource("ui/kit.ts"));
 const locale = rd("shared/locale.ts");
@@ -73,7 +76,7 @@ t("02 stash sorting absent from the settings page", !/stashSort|SORT_MODES/.test
 t("03 engines.dsh declared for the market", pkg.engines?.dsh === ">=0.1.7-rc.2", String(pkg.engines?.dsh));
 t("03a node floor is 24", pkg.engines?.node === ">=24", String(pkg.engines?.node));
 t("03b no self-made dsh.engines field", pkg.dsh?.engines === undefined);
-t("03c host peer window covers every rc", Object.values(pkg.peerDependencies).every((r) => r === ">=0.1.7-rc.2 <0.3.0-0"));
+t("03c host peer window covers every rc", Object.values(pkg.peerDependencies).every((r) => r === ">=0.1.7-rc.2 <0.4.0-0"));
 t("03d test script runs the whole suite", /test\/smoke\.mjs/.test(pkg.scripts?.test ?? "") && /test\/navigate\.mjs/.test(pkg.scripts?.test ?? "") && /test\/accept\.mjs/.test(pkg.scripts?.test ?? ""), pkg.scripts?.test);
 t("04 zh name is 插件布局整理", locale.includes('"nav": "插件布局整理"'));
 t("04b icon replaced", existsSync(join(root, "assets", "icons", "layout.svg")) && /applySelfIcon/.test(code));
@@ -89,7 +92,9 @@ const idx = ['key: "sidebar"', 'key: "footer"', 'key: "tabs"', 'key: "composer"'
 t("09 scope order sidebar>footer>tabs>composer>settings", idx.every((v, n) => v > 0 && (n === 0 || v > idx[n - 1])), JSON.stringify(idx));
 t("10 stash hint text removed", !/stash\.hint/.test(code));
 t("10b this plugin can be stashed too", !/props\.self \? null/.test(uiKit));
-t("11 shortcut editor with conflict text", /describeBinding/.test(shortcutCard) && /shortcut\.conflict/.test(locale) && /shortcuts\.edit/.test(shortcutCard));
+// 键帽行的录制、校验与「恢复默认」合并进 key-cap-row.ts，快捷键卡片自己只留两条命令与两个手势；
+// 探针按合并后的归属检查：录制逻辑在 key-cap-row，卡片里两行都引用它。
+t("11 shortcut editor with conflict text", /describeBinding/.test(keyCapRow) && /shortcut\.conflict/.test(locale) && /shortcuts\.edit/.test(keyCapRow) && /KeyCapField/.test(shortcutCard));
 // 有下属行的开关带一个可点击整行切换的折叠箭头（默认折叠，展开时旋转 180°）。
 t("12 collapsible rows with rotating caret", /onToggleCollapse/.test(code) && /lo-caret/.test(code) && /data-collapsed/.test(code));
 /* 各行不再各自带 `el.oncontextmenu`；`src/core/dom-menu.ts` 在 `window` 上委托了一个
@@ -363,7 +368,7 @@ t("23 version badge matches package.json",
   const stateFile = strip(rd("types/state.ts")).replace(/\s+/g, "");
   t(
     "46 presets live on their own tab right after Layout",
-    /constTAB_KEYS:string\[\]=\["layout","presets","general"\];/.test(settings) &&
+    /constTAB_KEYS:string\[\]=\["layout","presets","general","diag"\];/.test(settings) &&
       /tab==="presets"/.test(settings) &&
       /h\(PresetsCard,\{key:"presets",store:store\}\)/.test(settings) &&
       !/showPresets/.test(settings) &&
@@ -387,7 +392,7 @@ t("23 version badge matches package.json",
       /base\.defaultPreset=asPreset\(source\.defaultPreset\);/.test(store) &&
       /activePreset:string;/.test(strip(rd("types/state.ts")).replace(/\s+/g, "")) &&
       /disabled:onBase,/.test(card) &&
-      /disabled:current,/.test(card) &&
+      /disabled:current\|\|renaming,/.test(card) &&
       /next\.activePreset=presetName;/.test(card) &&
       /applyPreset\(next,next\.defaultPreset\);next\.activePreset=""/.test(card)
   );
@@ -405,7 +410,8 @@ t("23 version badge matches package.json",
     ) &&
       /state\.order=order;state\.kinds=Object\.assign\(\{\},preset\.kinds\);/.test(store) &&
       /next\.presets\[key\]=capturePreset\(next\);/.test(card) &&
-      !/next\.options\./.test(card)
+      // 预设只搬布局；唯一允许写进 options 的是预设自己的显示顺序 presetOrder。
+      !/next\.options\.(?!presetOrder)/.test(card)
   );
 }
 
@@ -486,7 +492,7 @@ t("23 version badge matches package.json",
   let ascending = true;
   for (let i = 1; i < order.length; i++) if (order[i] < order[i - 1]) ascending = false;
   t(
-    "51 the store is split by concern and every piece stays small",
+    "51 the store is split by concern (eight files) and every piece stays small",
     sizes.every(function (row) {
       return row[1] <= 320;
     }) &&
@@ -522,5 +528,156 @@ t("23 version badge matches package.json",
   );
 }
 
+/* 53 —— 官方身份看注册方包名（用户 m00047）：宿主 Loader 的 `entry.module` 以 `@deepseek-ai/`
+   开头即官方（含 forge / session-inspector / timeline 这些官方可选包），静态名单只兜底；
+   侧边栏 0.3.0-rc.1 不再挂 `data-slot` 出口时，包着行按钮的包裹层照样要收成一行。 */
+{
+  const kinds = strip(rd("core/store-kinds.ts"));
+  const ledger = strip(rd("core/dom-ledger.ts"));
+  const rowsSrc = strip(rd("core/dom-rows.ts"));
+  const consts = strip(rd("shared/constants.ts"));
+  t(
+    "53 official rows follow the loader package scope",
+    /@deepseek-ai\//.test(kinds) &&
+      /function isOfficialPackage/.test(kinds) &&
+      /function noteRowPackage/.test(kinds) &&
+      /noteRowPackage\(scope, String\(id\), moduleName\)/.test(ledger) &&
+      /options\.module \|\| entries\[i\]\.module/.test(ledger) &&
+      /"forge-review"/.test(consts) &&
+      /const outletFree = panelRows\.length === 0/.test(rowsSrc)
+  );
+}
+
+/* 54 诊断页：把宿主版本、槽位、行的官方判据与被收纳的按钮汇成一段可复制文本。 */
+{
+  const diag = strip(rd("core/diag.ts")).replace(/\s+/g, "");
+  const page = strip(rd("ui/diag-page.ts")).replace(/\s+/g, "");
+  const settings = strip(rd("ui/settings-page.ts")).replace(/\s+/g, "");
+  const locale = strip(rd("shared/locale.ts")).replace(/\s+/g, "");
+  t(
+    "54 diagnostics gather slots, rows and official rules into one copyable report",
+    /functiondiagReport\(ctx:CtxLike,store:StoreHandle\):string/.test(diag) &&
+      /##槽位/.test(diag) &&
+      /##行/.test(diag) &&
+      /functionhostVersionText\(\):string/.test(diag) &&
+      /PLUGIN_ENGINE/.test(diag) &&
+      /functioncopyText\(text:string\):boolean/.test(page) &&
+      /execCommand\("copy"\)/.test(page) &&
+      /h\(DiagPage,\{key:"diag",ctx:ctx,store:store\}\)/.test(settings) &&
+      /"diag\.copy":"复制"/.test(locale) &&
+      /"diag\.copy":"Copy"/.test(locale)
+  );
+}
+
+/* 55 预设管理：就地改名、导出成 JSON 片段、粘贴导入（重名加序号、不覆盖）、
+    显示顺序单独存，外加切换下一套的宿主命令（用户要求「预设强化」）。 */
+{
+  const card = strip(rd("ui/presets-card.ts")).replace(/\s+/g, "");
+  const data = strip(rd("core/store-data.ts")).replace(/\s+/g, "");
+  const main = strip(rd("main.ts")).replace(/\s+/g, "");
+  const consts = strip(rd("shared/constants.ts"));
+  t(
+    "55 presets rename, export, import and switch through a host command",
+    /functionrenamePreset\(state:PluginState,from:string,to:string\):boolean/.test(data) &&
+      /functiondeletePreset\(state:PluginState,name:string\):boolean/.test(data) &&
+      /functionstepPresetName\(state:PluginState,delta:number\):string\|null/.test(data) &&
+      /functionapplyNextPreset\(store:StoreHandle\):void/.test(data) &&
+      /functionwritePresetOrder\(state:PluginState,names:string\[\]\):void/.test(data) &&
+      /functionpresetJson\(name:string,preset:PresetData\)/.test(card) &&
+      /functionparsePresetJson\(text:string\)/.test(card) &&
+      /finalName=finalName\+""\+suffix/.test(card) &&
+      /t\("preset\.importFail"\),"error"/.test(card) &&
+      /PRESET_SHORTCUT_ID/.test(consts) &&
+      /id:PRESET_SHORTCUT_ID/.test(main) &&
+      /applyNextPreset\(store\)/.test(main)
+  );
+}
+
+/* 56 搜索内排序：过滤时 ↑ / ↓ 只在这一次画出来的行里换位，别把行挪到看不见的地方。 */
+{
+  const card = strip(rd("ui/scope-card.ts")).replace(/\s+/g, "");
+  const order = strip(rd("core/store-order.ts")).replace(/\s+/g, "");
+  t(
+    "56 search keeps reordering inside the filtered rows",
+    /constfiltered=!!query&&!hitAll;/.test(card) &&
+      /moveRowInList\(next,scope,id,1,shownIds\)/.test(card) &&
+      /moveRowInList\(next,scope,id,-1,shownIds\)/.test(card) &&
+      /functionmoveRowInList\(state:PluginState,scope:string,id:string,delta:number,visible:string\[\]\):boolean/.test(order) &&
+      /consttargetId=visible\[pos\+\(delta>0\?1:-1\)\];/.test(order)
+  );
+}
+
+/* 57 无障碍：图标按钮与收纳包的关闭按钮都要有可读名称（用户要求「无障碍补齐」）。 */
+{
+  const kit = strip(groupSource("ui/kit.ts")).replace(/\s+/g, "");
+  const rows = strip(groupSource("ui/stash.ts")).replace(/\s+/g, "");
+  t(
+    "57 icon buttons and the stash close button carry accessible names",
+    /ariaLabel\?:string;/.test(kit) &&
+      /"aria-label":props\.ariaLabel\|\|undefined/.test(kit) &&
+      /ariaLabel:t\("action\.up"\)/.test(kit) &&
+      /t\("action\.stash"\)/.test(kit) &&
+      /"aria-label":t\("action\.close"\)/.test(rows)
+  );
+}
+
+/* 58 「新按钮」汇总：角标挂在「位置管理」分页上，点它就回到那一页；离开该页照旧清空。 */
+{
+  const settings = strip(rd("ui/settings-page.ts")).replace(/\s+/g, "");
+  const styles = strip(rd("ui/styles.ts"));
+  const locale = strip(rd("shared/locale.ts")).replace(/\s+/g, "");
+  t(
+    "58 the layout tab shows how many new buttons are waiting",
+    /constfreshTotal=freshRowKeys\(\)\.length;/.test(settings) &&
+      /key==="layout"&&freshTotal>0/.test(settings) &&
+      /className:"lo-tab-badge"/.test(settings) &&
+      /\.lo-tab-badge\{/.test(styles) &&
+      /"tab\.fresh\.hint":"新按钮"/.test(locale)
+  );
+}
+/* 59 多窗口同步：改完广播、收到就换成本地状态且不再广播回去。 */
+{
+  const runtime = strip(rd("core/store-runtime.ts")).replace(/\s+/g, "");
+  const sync = strip(rd("core/store-sync.ts")).replace(/\s+/g, "");
+  t(
+    "59 layout changes follow across browser windows",
+    /constSYNC_CHANNEL="dsh-plugin-layout-organizer:sync";/.test(sync) &&
+      /functionopenSyncChannel\(id:string,onRemote:\(raw:unknown\)=>void\):BroadcastChannel\|null/.test(sync) &&
+      /channel\.postMessage\(\{from:syncId,state:state\}\)/.test(runtime) &&
+      /data\.from===id/.test(sync) &&
+      /constchannel=openSyncChannel\(syncId,/.test(runtime)
+  );
+}
+/* 60 预设切换的默认键帽：用户要的是 Ctrl+↓ / Ctrl+↑。宿主把方向键列进保留键（Linux 桌面与
+   全部 web:linux 档都拒），web 的 Windows / macOS 档又要求至少三个修饰键——所以只给能通过的
+   四档，没给的档位宿主直接跳过，整条命令不会因此注册失败。 */
+{
+  const main = strip(rd("main.ts")).replace(/\s+/g, "");
+  const arrow = main.slice(main.indexOf("functionarrowPresetDefaults"), main.indexOf("functionarrowPresetDefaults") + 420);
+  t(
+    "60 arrow-key preset defaults only claim profiles the host accepts",
+    /functionarrowPresetDefaults\(code:string\)/.test(main) &&
+      /"desktop:windows":\{code:code,modifiers:\["primary"\]\}/.test(arrow) &&
+      /"web:windows":\{code:code,modifiers:\["primary","shift","alt"\]\}/.test(arrow) &&
+      !/linux/.test(arrow) &&
+      /defaults:arrowPresetDefaults\("ArrowDown"\)/.test(main) &&
+      /defaults:arrowPresetDefaults\("ArrowUp"\)/.test(main)
+  );
+}
+/* 61 「上一套」与「下一套」共用同一个环：两端都绕回「默认」，并各自有独立的宿主命令。 */
+{
+  const data = strip(rd("core/store-data.ts")).replace(/\s+/g, "");
+  const main = strip(rd("main.ts")).replace(/\s+/g, "");
+  const card = strip(rd("ui/shortcut-card.ts")).replace(/\s+/g, "");
+  t(
+    "61 switching back to the previous preset mirrors the next one",
+    /functionstepPresetName\(state:PluginState,delta:number\):string\|null/.test(data) &&
+      /constring=\[""\]\.concat\(names\);/.test(data) &&
+      /returnring\[\(pos\+delta\+ring\.length\)%ring\.length\];/.test(data) &&
+      /functionapplyPrevPreset\(store:StoreHandle\):void\{/.test(data) &&
+      /id:PRESET_PREV_SHORTCUT_ID/.test(main) &&
+      /id:PRESET_PREV_SHORTCUT_ID/.test(card)
+  );
+}
 console.log(failed === 0 ? `\nACCEPT PASS (${total}/${total})` : `\nACCEPT FAIL (${failed} of ${total} failed)`);
 process.exit(failed === 0 ? 0 : 1);

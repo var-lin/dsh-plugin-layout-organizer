@@ -6,6 +6,8 @@ interface LedgerEntry {
   hasLabel: boolean;
   // 宿主登记的注册方包名（通常就是插件包名）；只用来在界面名字读不到时兜底显示。
   registrant?: string;
+  // 宿主 Loader 登记的包名（`@deepseek-ai/...` 即官方）；只用来判官方与兜底显示。
+  module?: string;
   // 台账登记的排序号；配对与投影都不读它，只有 `readEntries` 自己按它排序时才有值。
   order?: number;
 }
@@ -39,11 +41,16 @@ function readEntries(ctx: CtxLike, scope: string): LedgerEntry[] {
     }
     const hasLabel = typeof label === "string" && label.length > 0;
     const registrant = options.registrant;
+    // 宿主 Loader 的包名（`module`）是判官方的正证据：0.3.0-rc.1 起官方把可选的实验功能
+    // 也做成独立官方包（forge / session-inspector / timeline），静态名单追不上（用户 m00047）。
+    const moduleName = options.module || entries[i].module;
+    if (typeof moduleName === "string") noteRowPackage(scope, String(id), moduleName);
     out.push({
       id: String(id),
       label: hasLabel ? (label as string) : String(id),
       hasLabel: hasLabel,
       registrant: typeof registrant === "string" ? registrant : "",
+      module: typeof moduleName === "string" ? moduleName : "",
       order: options.order || 0
     });
   }
@@ -280,4 +287,3 @@ function hookLabel(scope: string, id: string): string {
   const hook = rowHookOf(scope, id);
   return hook && hook.label ? hook.label : "";
 }
-

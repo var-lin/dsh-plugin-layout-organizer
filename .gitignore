@@ -17,10 +17,6 @@ Thumbs.db
 .acl-recovery/
 src/.wprobe.txt
 
-# Stray files from mistyped commands
-0)inBlock
-console.log('ERR'
-
 # TypeScript 增量编译缓存
 *.tsbuildinfo
 

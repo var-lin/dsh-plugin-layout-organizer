@@ -12,7 +12,8 @@ interface SettingsPageProps {
  * 因此前者跟随位置卡片、后者跟随开关。
  */
 // 导航顺序：位置管理在前、通用设置在后（位置管理是本插件的主用途，默认也停在这一页）。
-const TAB_KEYS: string[] = ["layout", "presets", "general"];
+// 分页顺序：位置管理 → 预设 → 通用设置 → 诊断。诊断放最后：平时不看，出问题时才是第一站。
+const TAB_KEYS: string[] = ["layout", "presets", "general", "diag"];
 
 /**
  * 用系统浏览器打开仓库主页 / 问题反馈页。
@@ -74,12 +75,12 @@ function SettingsPage(props: SettingsPageProps): any {
   const ctx = props.ctx;
   const store = props.store;
   useStoreTick(store);
+  // 回执是模块级的（预设卡片、诊断页也在往这里说话），它的变化不走 store，靠修订号重渲染。
+  useRevisionTick();
   const state = store.get();
 
   // 导入 / 导出的结果提示；toned 区分成功与失败，覆盖即消失。
-  const noticePair = useState<{ text: string; tone: string } | null>(null);
-  const notice = noticePair[0];
-  const setNotice = noticePair[1];
+  const notice = readNotice();
 
   // 撤销 / 还原各自的回执，与导入导出那类结果共用标题行里同一个位置（版本号右边，用户 m02647）。
   const historyPair = useState<string>("");
@@ -91,7 +92,7 @@ function SettingsPage(props: SettingsPageProps): any {
     if (!historyNote && !notice) return undefined;
     const timer: any = setTimeout(function () {
       setHistoryNote("");
-      setNotice(null);
+      clearNotice();
     }, 4000);
     return function () {
       clearTimeout(timer);
@@ -103,13 +104,9 @@ function SettingsPage(props: SettingsPageProps): any {
   const titleTone = historyNote ? "ok" : notice ? notice.tone : "ok";
 
   // 只有一个位置，就得互相顶掉：谁说话谁先清掉另一路，否则新消息被还没消失的旧消息挡住，
-  // 看起来像「点了没反应」（用户 m02715）。
-  function sayNotice(text: string, tone: string): void {
-    setHistoryNote("");
-    setNotice({ text: text, tone: tone });
-  }
+  // 看起来像「点了没反应」（用户 m02715）。`sayNotice` 本身在 store-runtime 里（模块级）。
   function sayHistory(text: string): void {
-    setNotice(null);
+    clearNotice();
     setHistoryNote(text);
   }
 
@@ -317,8 +314,14 @@ function SettingsPage(props: SettingsPageProps): any {
   if (searching && !anyScopeHit) layoutBody.push(h("div", { key: "no-hit", className: "lo-empty" }, t("empty.search")));
 
   const navButtons: any[] = [];
+  // 「新按钮」汇总：标题行不再画提示条（用户 m00313），角标挂在「位置管理」这颗分页上，
+  // 点它就回到那一页；离开位置管理页时这些标记本来就会清掉，所以角标也只活到那时。
+  const freshTotal = freshRowKeys().length;
   TAB_KEYS.forEach(function (key: string) {
     const active = tab === key;
+    const badge = key === "layout" && freshTotal > 0
+      ? h("span", { className: "lo-tab-badge", title: t("tab.fresh.hint") }, String(freshTotal))
+      : null;
     navButtons.push(h("button", {
       key: key,
       type: "button",
@@ -326,10 +329,11 @@ function SettingsPage(props: SettingsPageProps): any {
       role: "tab",
       "aria-selected": active ? "true" : "false",
       "data-active": active ? "1" : undefined,
+      "aria-label": badge ? t("tab." + key) + "（" + t("tab.fresh.hint") + " " + freshTotal + "）" : undefined,
       onClick: function () {
         setTab(key);
       }
-    }, t("tab." + key)));
+    }, t("tab." + key), badge));
   });
 
   return h("div", { className: "lo-page" },
@@ -426,6 +430,10 @@ function SettingsPage(props: SettingsPageProps): any {
         ? h("div", { className: "lo-tabpane", role: "tabpanel" },
             h("div", { className: "lo-scroll" }, [h(PresetsCard, { key: "presets", store: store })])
           )
+        : tab === "diag"
+          ? h("div", { className: "lo-tabpane", role: "tabpanel" },
+              h("div", { className: "lo-scroll" }, [h(DiagPage, { key: "diag", ctx: ctx, store: store })])
+            )
         : h("div", { className: "lo-tabpane", role: "tabpanel" },
             h("div", { className: "lo-scroll" }, generalBody)
           )

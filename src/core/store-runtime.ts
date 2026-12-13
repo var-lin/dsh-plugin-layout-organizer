@@ -22,6 +22,40 @@ function notifyRevision(): void {
   }
 }
 
+// 标题行那一个回执位（撤销 / 还原 / 导出 / 导入 / 诊断复制…）的当前文案。
+// 放在模块级而不是 SettingsPage 的 state 里：预设卡片与诊断页也要说话，
+// 而它们不是设置页的子组件、拿不到那边的 setNotice（用户要求「全部加上」后新增的两处）。
+let __notice: { text: string; tone: string } | null = null;
+
+/**
+ * 在当前设置页的回执位上说一句话。
+ *
+ * @param text 文案。
+ * @param tone 语气：`ok` 成功、`error` 失败。
+ */
+function sayNotice(text: string, tone: string): void {
+  __notice = { text: text, tone: tone };
+  notifyRevision();
+}
+
+/**
+ * 读当前回执（没有时为空）。
+ *
+ * @returns 回执文案与语气。
+ */
+function readNotice(): { text: string; tone: string } | null {
+  return __notice;
+}
+
+/**
+ * 清掉当前回执（超时或另一路消息顶掉时调用）。
+ */
+function clearNotice(): void {
+  if (!__notice) return;
+  __notice = null;
+  notifyRevision();
+}
+
 /**
  * React 侧的绑定：一个恰好随修订号变化的计数器。
  *
@@ -139,8 +173,16 @@ function createStore(): StoreHandle {
   let state = readState();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saveFailed = false;
+  const syncId = nextSyncId();
+  const channel = openSyncChannel(syncId, function (raw: unknown) {
+    // 收到别处的改动：直接换成本地状态并落盘，不再广播回去（否则两边会来回弹）。
+    state = normalizeState(raw);
+    saveLocal();
+    notifyRevision();
+  });
 
-  function persist(): void {
+  // 只写 localStorage，不广播；广播版见下面的 persist。
+  function saveLocal(): void {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (err) {
@@ -149,6 +191,16 @@ function createStore(): StoreHandle {
         saveFailed = true;
         if (typeof console !== "undefined") console.warn("[layout-organizer] state save failed:", err);
       }
+    }
+  }
+
+  function persist(): void {
+    saveLocal();
+    if (!channel) return;
+    try {
+      channel.postMessage({ from: syncId, state: state });
+    } catch (err) {
+      // 广播失败不影响本地落盘；下一条改动会再试。
     }
   }
 
@@ -219,4 +271,39 @@ function createStore(): StoreHandle {
       persist();
     }
   };
+}
+
+// 存档读取（含旧键迁移）跟着「落盘」这一侧走：写在这里、读也在这里，
+// store.ts 只留形状、默认值与清洗（拆分后）。
+function readState(): PluginState {
+  try {
+    const text = window.localStorage.getItem(STORAGE_KEY);
+    if (text) return normalizeState(JSON.parse(text));
+    // 当前键读不到：可能是刚从旧版本升级上来，试一遍旧键。读得出来就升格到当前键并删掉旧键
+    // （留着也没人读，只会越攒越多）。旧键坏掉不影响继续找更早的那一个。
+    let i;
+    for (i = 0; i < LEGACY_STORAGE_KEYS.length; i++) {
+      const legacyKey = LEGACY_STORAGE_KEYS[i];
+      const legacyText = window.localStorage.getItem(legacyKey);
+      if (!legacyText) continue;
+      let migrated: PluginState;
+      try {
+        const parsed = JSON.parse(legacyText) as PluginState | null;
+        // 版本比当前还新的旧键（装过更新的实验版）不认，直接跳过：拿它当本版状态会读错字段。
+        if (!parsed || typeof parsed.version !== "number" || parsed.version > STATE_VERSION) continue;
+        migrated = normalizeState(parsed);
+      } catch (err) {
+        if (typeof console !== "undefined") console.warn("[layout-organizer] legacy state read failed:", legacyKey, err);
+        continue;
+      }
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      window.localStorage.removeItem(legacyKey);
+      return migrated;
+    }
+    return defaultState();
+  } catch (err) {
+    // 存档解析不了（手改坏了、别的版本写的、localStorage 被禁）：退回出厂状态，至少留一条可查的记录。
+    if (typeof console !== "undefined") console.warn("[layout-organizer] state read failed:", err);
+    return defaultState();
+  }
 }

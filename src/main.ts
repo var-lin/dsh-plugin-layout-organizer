@@ -265,27 +265,91 @@ function apply(ctx: CtxLike): void {
 
   // shortcuts 惰性重试；注册须在 ctx.effect 内，避免重跑 apply() 时重复注册。
   ctx.effect(function () {
-    let disposeCommand: (() => void) | null = null;
+    const disposers: Array<() => void> = [];
     let timer = 0;
     let tries = 0;
+    const done: boolean[] = [];
 
     function stop(): void {
       if (timer) {
         window.clearTimeout(timer);
         timer = 0;
       }
-      if (disposeCommand) {
+      while (disposers.length) {
+        const dispose = disposers.pop();
+        if (!dispose) continue;
         try {
-          disposeCommand();
+          dispose();
         } catch (err) {
           // 该服务可能已经没了
         }
-        disposeCommand = null;
       }
     }
 
+    // 三条宿主命令：打开收纳包、切到下一套 / 上一套布局预设。各自独立注册，一条失败不连累
+    // 另一条；默认键位只给建议，用户可以在宿主快捷键设置里改（重复 id 时保留既有绑定）。
+    interface HotkeySpec {
+      id: string;
+      labelKey: string;
+      aliases: string[];
+      // 每个「运行环境 × 平台」的默认键帽；没有的档位留空，宿主会跳过（`register` 见
+      // `resolveShortcutDefault` 返回 undefined 就 continue）。
+      defaults: Record<string, { code: string; modifiers: string[] }>;
+      run(): void;
+    }
+    const specs: HotkeySpec[] = [
+      {
+        id: SHORTCUT_ID,
+        labelKey: "shortcut.open",
+        aliases: ["stash", "button stash", "layout organizer"],
+        defaults: {
+          "desktop:windows": { code: "KeyO", modifiers: ["primary", "shift"] },
+          "desktop:macos": { code: "KeyO", modifiers: ["primary", "shift"] },
+          "desktop:linux": { code: "KeyO", modifiers: ["primary", "shift"] },
+          "web:windows": { code: "KeyO", modifiers: ["primary", "shift", "alt"] },
+          "web:macos": { code: "KeyO", modifiers: ["primary", "shift", "alt"] },
+          "web:linux": { code: "Comma", modifiers: ["primary", "shift"] }
+        },
+        run: function (): void {
+          openStash();
+        }
+      },
+      {
+        id: PRESET_SHORTCUT_ID,
+        labelKey: "shortcut.presetNext",
+        aliases: ["preset", "layout preset", "cycle preset"],
+        // 用户指定 Ctrl + ↓（用户 m03126）；macOS 上 primary 即 Command。
+        defaults: arrowPresetDefaults("ArrowDown"),
+        run: function (): void {
+          applyNextPreset(store);
+        }
+      },
+      {
+        id: PRESET_PREV_SHORTCUT_ID,
+        labelKey: "shortcut.presetPrev",
+        aliases: ["preset previous", "previous layout preset"],
+        // 与「下一套」对称：Ctrl + ↑。
+        defaults: arrowPresetDefaults("ArrowUp"),
+        run: function (): void {
+          applyPrevPreset(store);
+        }
+      }
+    ];
+
+    // 方向键默认键帽只给能通过的档位：宿主的 `bindingIssue` 把方向键列进保留键（Linux 桌面与
+    // 全部 web:linux 档都会拒），web 的 Windows / macOS 档则要求至少三个修饰键。没给的档位
+    // 宿主直接跳过，命令照样在目录里、用户可以在「快捷键」卡片里自己录。
+    function arrowPresetDefaults(code: string): Record<string, { code: string; modifiers: string[] }> {
+      return {
+        "desktop:windows": { code: code, modifiers: ["primary"] },
+        "desktop:macos": { code: code, modifiers: ["primary"] },
+        "web:windows": { code: code, modifiers: ["primary", "shift", "alt"] },
+        "web:macos": { code: code, modifiers: ["primary", "shift", "alt"] }
+      };
+    }
+
     function registerShortcut(): void {
-      if (disposeCommand) return;
+      if (done.filter(Boolean).length === specs.length) return;
       // 取服务这一步在宿主上可能直接抛（没注册的名字），照样按「还没就绪」重试。
       let shortcuts: ShortcutsService | null = null;
       try {
@@ -295,44 +359,52 @@ function apply(ctx: CtxLike): void {
       }
       if (!shortcuts || typeof shortcuts.register !== "function") {
         if (tries++ < 10) timer = window.setTimeout(registerShortcut, 200);
-        else noteDegrade("shortcuts service unavailable; the stash has no hotkey (use the floating button)");
+        else noteDegrade("shortcuts service unavailable; hotkeys stay unbound (use the floating button or settings)");
         return;
       }
-      // 该 id 已存在时保留既有的绑定，不重复注册。
       const existing = shortcutIds(shortcuts);
-      if (existing && existing.indexOf(SHORTCUT_ID) >= 0) return;
-      try {
-        const dispose = shortcuts.register({
-          id: SHORTCUT_ID,
-          label: function () {
-            return t("shortcut.open");
-          },
-          aliases: ["stash", "button stash", "layout organizer"],
-          defaults: {
-            "desktop:windows": { code: "KeyO", modifiers: ["primary", "shift"] },
-            "desktop:macos": { code: "KeyO", modifiers: ["primary", "shift"] },
-            "desktop:linux": { code: "KeyO", modifiers: ["primary", "shift"] },
-            "web:windows": { code: "KeyO", modifiers: ["primary", "shift", "alt"] },
-            "web:macos": { code: "KeyO", modifiers: ["primary", "shift", "alt"] },
-            "web:linux": { code: "Comma", modifiers: ["primary", "shift"] }
-          },
-          regions: ["page"],
-          modals: ["settings"],
-          resolve: function () {
-            return {
-              status: "handled",
-              run: function () {
-                openStash();
+      let i;
+      for (i = 0; i < specs.length; i++) {
+        const spec = specs[i];
+        if (done[i]) continue;
+        // 该 id 已存在时保留既有的绑定，不重复注册。
+        if (existing && existing.indexOf(spec.id) >= 0) {
+          done[i] = true;
+          continue;
+        }
+        // 默认键被宿主的其它命令占了就退到「没有默认键」——命令照样在目录里，键帽可在设置里录。
+        const attempts: Record<string, { code: string; modifiers: string[] }>[] = [spec.defaults, {}];
+        let j;
+        for (j = 0; j < attempts.length; j++) {
+          try {
+            const dispose = shortcuts.register({
+              id: spec.id,
+              label: function () {
+                return t(spec.labelKey);
+              },
+              aliases: spec.aliases,
+              defaults: attempts[j],
+              regions: ["page"],
+              modals: ["settings"],
+              resolve: function () {
+                return { status: "handled", run: spec.run };
               }
-            };
+            });
+            if (typeof dispose === "function") disposers.push(dispose);
+            done[i] = true;
+            break;
+          } catch (err) {
+            // 重复 id 是预期且无害的，忽略；其余拒绝（键位被占）试下一个候选。
+            const message = errText(err);
+            if (message.indexOf("Duplicate shortcut command: " + spec.id) >= 0) {
+              done[i] = true;
+              break;
+            }
+            if (j === attempts.length - 1) {
+              noteDegrade("shortcut registration failed (" + spec.id + "): " + message);
+            }
           }
-        });
-        if (typeof dispose === "function") disposeCommand = dispose;
-      } catch (err) {
-        // 重复 id 是预期且无害的，忽略；其余拒绝都上报为降级。
-        const message = errText(err);
-        if (message.indexOf("Duplicate shortcut command: " + SHORTCUT_ID) >= 0) return;
-        noteDegrade("shortcut registration failed (likely a keybinding conflict): " + message);
+        }
       }
     }
 

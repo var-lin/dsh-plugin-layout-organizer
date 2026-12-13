@@ -4,42 +4,9 @@ interface ShortcutReport {
   text: string;
 }
 
-// 目录里的一行；`keys` 已是平台相关格式化的键帽，`issue`/`conflicts` 来自 `describeBinding`。
-// `modified` 是宿主目录给出的「这条绑定被用户改过」标记，老宿主可能没有这个字段，所以是可选的。
-interface ShortcutCatalogRow {
-  id: string;
-  label?: string;
-  keys?: string[];
-  issue?: unknown;
-  conflicts?: string[];
-  binding?: unknown;
-  modified?: boolean;
-}
-
-// 本卡片用到的 `shortcuts` 服务；`edit` 以分类后的结果 resolve，成功状态是 `"saved"`。
-interface ShortcutEditorService {
-  catalog?: {
-    subscribe(fn: () => void): (() => void) | void;
-    getSnapshot(): ShortcutCatalogRow[];
-  };
-  config: { getSnapshot(): { revision: string } };
-  describeBinding(binding: { code: string; modifiers: string[] }): { issue?: unknown; conflicts?: string[] };
-  edit(edit: { type: string; id?: string; binding?: unknown }, revision: string): Promise<{ status?: string } | null | undefined>;
-}
-
 interface ShortcutCardProps {
   ctx: CtxLike;
   store: StoreHandle;
-}
-
-/**
- * 成功绝不能被报成 保存失败：`"saved"` 与 `"ok"` 都算成功。
- *
- * @param status 编辑服务返回的状态值。
- * @returns 状态为 `"saved"` 或 `"ok"` 时为 true。
- */
-function shortcutSaveOk(status: unknown): boolean {
-  return status === "saved" || status === "ok";
 }
 
 // 录制期间把宿主的系统级按键拦下来：桌面版走原生键盘桥，DOM 上的 preventDefault 拦不住它
@@ -67,27 +34,6 @@ function guardRecording(active: boolean, fail?: (err: unknown) => void): void {
   } catch (err) {
     if (fail) fail(err);
   }
-}
-
-/**
- * 键帽文案：宿主给的键名可能是整串「Ctrl+Shift+O」，也可能拆成「Ctrl+」「Shift+」「O」。
- * 统一拆成键名再用「 + 」连接，框里才不会挤成一团（用户 m02536）。
- *
- * @param keys 目录给出的键名片段。
- * @returns 形如「Ctrl + Shift + O」的展示文案。
- */
-function keyCapText(keys: string[]): string {
-  const parts: string[] = [];
-  let i: number;
-  for (i = 0; i < keys.length; i++) {
-    const bits = String(keys[i]).split("+");
-    let j: number;
-    for (j = 0; j < bits.length; j++) {
-      const bit = bits[j].trim();
-      if (bit) parts.push(bit);
-    }
-  }
-  return parts.join(" + ");
 }
 
 interface GestureFieldProps {
@@ -264,142 +210,7 @@ function GestureField(props: GestureFieldProps): any {
  * @returns 快捷键卡片元素。
  */
 function ShortcutCard(props: ShortcutCardProps): any {
-  const ctx = props.ctx;
   useStoreTick(props.store);
-  const pair = useState<ShortcutReport | null>(null);
-  const report = pair[0];
-  const setReport = pair[1];
-  const setTick = useState(0)[1];
-  const recordingPair = useState(false);
-  const recording = recordingPair[0];
-  const setRecording = recordingPair[1];
-
-  function service(): ShortcutEditorService | null {
-    try {
-      return (ctx.get("shortcuts") as ShortcutEditorService | undefined) || null;
-    } catch (err) {
-      return null;
-    }
-  }
-
-  useEffect(function () {
-    const shortcuts = service();
-    if (!shortcuts || !shortcuts.catalog || !shortcuts.catalog.subscribe) return undefined;
-    return shortcuts.catalog.subscribe(function () {
-      setTick(function (value: number) {
-        return value + 1;
-      });
-    });
-  }, [ctx]);
-
-  // 卡片被拆掉时别忘了退出录制：否则宿主的系统级按键会一直保持被拦下的状态。
-  useEffect(function () {
-    return function () {
-      guardRecording(false);
-    };
-  }, []);
-
-  const shortcuts = service();
-  let keys: string[] = [];
-  let issue: unknown = null;
-  let conflicts: string[] = [];
-  let bound = false;
-  // 宿主目录里的 `modified` 表示「用户改过这条绑定」；老宿主没有这个字段时退回「有没有绑定」。
-  let modified = false;
-  let modifiedKnown = false;
-  if (shortcuts && shortcuts.catalog) {
-    const catalog = shortcuts.catalog.getSnapshot() || [];
-    let j: number;
-    for (j = 0; j < catalog.length; j++) {
-      if (catalog[j].id !== SHORTCUT_ID) continue;
-      keys = catalog[j].keys || [];
-      issue = catalog[j].issue || null;
-      conflicts = catalog[j].conflicts || [];
-      bound = catalog[j].binding !== null && catalog[j].binding !== undefined;
-      // 与出厂绑定不同才谈得上「恢复默认」：三颗恢复按钮的禁用条件统一看这个（用户 m03749）。
-      if (typeof catalog[j].modified === "boolean") {
-        modified = catalog[j].modified;
-        modifiedKnown = true;
-      }
-    }
-  }
-  const canReset = modifiedKnown ? modified : bound;
-
-  /**
-   * 冲突报告需把 id 映射回人类可读标签，目录是唯一提供该映射的地方。
-   *
-   * @param ids 冲突的快捷键 id 列表。
-   * @returns 目录里有对应标签时用标签，否则退回 id 本身，逗号分隔。
-   */
-  function names(ids: string[]): string {
-    const catalog = shortcuts && shortcuts.catalog ? shortcuts.catalog.getSnapshot() || [] : [];
-    const out: string[] = [];
-    let k: number;
-    for (k = 0; k < ids.length; k++) {
-      let label: string | null = null;
-      let m: number;
-      for (m = 0; m < catalog.length; m++) if (catalog[m].id === ids[k]) label = catalog[m].label || null;
-      out.push(label || ids[k]);
-    }
-    return out.join(", ");
-  }
-
-  /**
-   * 录制期间由获得焦点的输入框收到按键：收集修饰键后把整组绑定交给服务的 `describeBinding`，
-   * 由它报出问题或冲突；输入框聚焦时宿主把 region 判成 `editable`，别的快捷键不会被顺带触发。
-   *
-   * @param event 输入框上捕获到的按键事件；纯修饰键直接返回，描述器报出问题/冲突时只更新报告文字，都不写配置。
-   */
-  function capture(event: KeyboardEvent): void {
-    // Tab 留给浏览器：否则一旦聚焦这个框，键盘就再也切不走焦点（用户没有鼠标时等于卡死）。
-    if (event.key === "Tab") return;
-    event.preventDefault();
-    event.stopPropagation();
-    const target = event.target as HTMLInputElement;
-    if (event.key === "Escape") {
-      target.blur();
-      return;
-    }
-    const modifiers = modifierKeysOf(event);
-    if (["Control", "Alt", "Shift", "Meta"].indexOf(event.key) >= 0) return;
-    const code = event.code;
-    const binding = { code: code, modifiers: modifiers };
-    if (!shortcuts || !shortcuts.describeBinding) return;
-    const described = shortcuts.describeBinding(binding);
-    if (described.issue) {
-      setReport({ tone: "error", text: t("shortcut.invalid").replace("{reason}", String(described.issue)) });
-      return;
-    }
-    if (described.conflicts && described.conflicts.length > 0) {
-      // 冲突的组合不生效：只报出来，配置一个字都不写（用户 m01368）。
-      setReport({ tone: "error", text: t("shortcut.conflict").replace("{list}", names(described.conflicts)) });
-      return;
-    }
-    const revision = shortcuts.config.getSnapshot().revision;
-    setRecording(false);
-    target.blur();
-    shortcuts.edit({ type: "set", id: SHORTCUT_ID, binding: binding }, revision).then(function (result) {
-      if (result && shortcutSaveOk(result.status)) {
-        setReport({ tone: "ok", text: t("shortcut.saved") });
-      } else {
-        const status = result && result.status !== undefined ? result.status : "write-failed";
-        setReport({ tone: "error", text: t("shortcut.failed").replace("{status}", String(status)) });
-      }
-    }, function () {
-      setReport({ tone: "error", text: t("shortcut.failed").replace("{status}", "write-failed") });
-    });
-  }
-
-  function reset(): void {
-    if (!shortcuts) return;
-    const revision = shortcuts.config.getSnapshot().revision;
-    shortcuts.edit({ type: "reset", id: SHORTCUT_ID }, revision).then(function (result) {
-      if (result && shortcutSaveOk(result.status)) setReport({ tone: "ok", text: t("shortcut.saved") });
-      else setReport({ tone: "error", text: t("shortcut.failed").replace("{status}", String(result && result.status !== undefined ? result.status : "write-failed")) });
-    }, function () {
-      setReport({ tone: "error", text: t("shortcut.failed").replace("{status}", "write-failed") });
-    });
-  }
 
   /**
    * 保存一个手势：前缀与鼠标键一起写。两个手势在同一前缀下不能占同一个鼠标键——这次改动
@@ -429,50 +240,11 @@ function ShortcutCard(props: ShortcutCardProps): any {
     }, { history: false });
   }
 
-  // 状态文字内联在键帽行里，紧挨键帽框右侧。
-  let status: any = null;
-  if (report) status = h("span", { className: "lo-shortcut-msg", "data-tone": report.tone }, report.text);
-  else if (!bound) status = h("span", { className: "lo-shortcut-msg" }, t("shortcut.none"));
-  else if (issue) status = h("span", { className: "lo-shortcut-msg", "data-tone": "error" }, t("shortcut.invalid").replace("{reason}", String(issue)));
-  else if (conflicts.length > 0) status = h("span", { className: "lo-shortcut-msg", "data-tone": "error" }, t("shortcut.conflict").replace("{list}", names(conflicts)));
-
   return h(Card, { title: t("section.shortcut"), note: t("shortcut.hint") },
-    h(Field, {
-      label: t("shortcut.open"),
-      hint: t("shortcut.openHint"),
-      // stack：标签与提示各占一行，控件行在下面，键帽框与 恢复默认 永远不会被挤成两行。
-      stack: true,
-      children: h("div", { className: "lo-keyrow" },
-        h("input", {
-          className: "lo-keys",
-          type: "text",
-          readOnly: true,
-          value: recording ? t("shortcut.recording") : keys.length > 0 ? keyCapText(keys) : t("shortcut.none"),
-          "data-recording": recording ? "1" : undefined,
-          "data-empty": keys.length > 0 ? undefined : "1",
-          title: recording ? t("shortcut.recording") : t("shortcut.record"),
-          onFocus: function () {
-            setReport(null);
-            setRecording(true);
-            guardRecording(true, function () {
-              setReport({ tone: "error", text: t("shortcut.recordFailed") });
-            });
-          },
-          onBlur: function () {
-            setRecording(false);
-            guardRecording(false);
-          },
-          onKeyDown: capture
-        }),
-        status,
-        h("span", { className: "lo-keyrow-end" }, h(ConfirmBtn, {
-          label: t("shortcut.reset"),
-          confirmLabel: t("shortcut.confirmReset"),
-          disabled: !canReset,
-          onConfirm: reset
-        }))
-      )
-    }),
+    // 三条键盘命令（收纳包开关、上一套 / 下一套布局预设）共用同一行组件，只有命令 id 与文案不同。
+    h(KeyCapField, { key: "stashKey", ctx: props.ctx, id: SHORTCUT_ID, labelKey: "shortcut.open", hintKey: "shortcut.openHint" }),
+    h(KeyCapField, { key: "presetPrevKey", ctx: props.ctx, id: PRESET_PREV_SHORTCUT_ID, labelKey: "shortcut.presetPrev", hintKey: "opt.presetPrev.hint" }),
+    h(KeyCapField, { key: "presetKey", ctx: props.ctx, id: PRESET_SHORTCUT_ID, labelKey: "shortcut.presetNext", hintKey: "opt.presetNext.hint" }),
     h(GestureField, {
       label: t("gesture.stashLabel"),
       hint: t("gesture.stashHint"),

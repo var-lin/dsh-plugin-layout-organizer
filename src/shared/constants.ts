@@ -1,7 +1,11 @@
 const PLUGIN_ID = "dsh-plugin-layout-organizer";
 // 设置页大标题右侧展示的版本号。必须与 package.json 的 version 逐字一致——
 // test/accept.mjs 会断言两处相等，改版本时忘了同步这里会当场失败，而不是悄悄显示旧号。
-const PLUGIN_VERSION = "1.3.3";
+const PLUGIN_VERSION = "1.3.4";
+// 声明要求的宿主版本范围。与 package.json 的 `engines.dsh` 逐字一致——构建期会校验，
+// 诊断页也拿它展示「这个插件自认为兼容到哪」。
+// 宿主版本下限：与 package.json 的 engines.dsh 逐字一致（build.mjs 会校验）。
+const PLUGIN_ENGINE = ">=0.1.7-rc.2";
 const NS = "layout-organizer";
 const STORAGE_KEY = "dsh.layout-organizer.state.v5";
 const STATE_VERSION = 5;
@@ -13,6 +17,10 @@ for (let legacyVersion = STATE_VERSION - 1; legacyVersion >= 1; legacyVersion -=
 }
 const SELF_ID = "layout-organizer";
 const SHORTCUT_ID = "layout-organizer.stash";
+// 切换到下一套布局预设的宿主命令 id（用户要求「预设强化」后新增）。
+const PRESET_SHORTCUT_ID = "layout-organizer.preset-next";
+// 切换到上一套布局预设（用户 m03126 要求与「下一套」对称）。
+const PRESET_PREV_SHORTCUT_ID = "layout-organizer.preset-prev";
 // 浮动界面的挂载点，经 portal 画进 <body>。
 const OVERLAY_ID = "layout-organizer-overlay";
 
@@ -103,15 +111,21 @@ for (let i = 0; i < SCOPES.length; i++) {
 // context-meter（用量百分比）不是 slot 记录、没有台账条目（见 SYNTHETIC_IDS），
 // 但分类上仍是官方的，两类记录各自收纳、互不牵连。
 const OFFICIAL_IDS: Record<string, string[]> = {
-  sidebar: ["plugins", "schedules", "more"],
+  // forge-review 是 0.3.0-rc.1 起官方「代码评审」面板（dsh-experimental-client-ui-forge 注册在
+  // sidebar.panellist，order 20）。这一处没有注册方包名可读，只能按 id 认；新宿主由台账里的
+  // Loader 包名动态判（见 store-kinds 的 noteRowPackage），这份名单只给读不到包名的宿主兜底。
+  sidebar: ["plugins", "schedules", "forge-review", "more"],
   footer: [],
   tabs: ["chat", "trajectory", "more"],
   composer: ["stats", "context-meter", "activity", "usage"],
   // 右侧栏「开始」页的卡片按 tab kind 认身份：files / browser / terminal 来自 DSH 自带的三个包
   // （dsh-client-ui-sidebar-files / -browser / -terminal 各自 sidebarRightTabs.register 的 guide 卡片），
-  // forge-panel 是 0.2.2 起官方「代码审查和变更」卡片；「更多工具」是宿主自画的那颗菜单按钮，
-  // 其余 kind 都是第三方插件注册的。guide 不带 providerId 的宿主靠这份静态名单兜底。
+  // forge-panel 是 0.2.2 起官方「代码审查和变更」卡片（0.3.0-rc.1 改成非 guide 的 changes 入口，
+  // 留着无妨）；「更多工具」是宿主自画的那颗菜单按钮。其余 kind 由注册表的 providerId 判：
+  // `@deepseek-ai/` 作用域一律官方（含 deliverables / session-inspector / timeline 这些官方可选包），
+  // guide 不带 providerId 的老宿主靠这份静态名单兜底。
   right: ["files", "browser", "terminal", "forge-panel", "more"],
+  // plugins 是 0.2.x 的设置页分组，0.3.0-rc.1 已没有它；多列一个不存在的 id 不影响判定。
   settings: ["account", "general", "models", "plugins", "agent-presets"]
 };
 
@@ -379,4 +393,3 @@ const Z_MASK = 2147483300;
 const Z_STASH = 2147483400;
 const Z_MENU = 2147483500;
 const Z_DIVIDER = 90;
-

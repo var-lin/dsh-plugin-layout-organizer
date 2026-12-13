@@ -3,6 +3,23 @@
 本项目的所有重要变更都记录在这里。
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
+## [1.3.4] - 2026-12-14
+
+### 新增
+
+- **诊断页**：汇总宿主版本、各槽位行数与官方判据，可一键复制用于反馈。
+- **布局预设**：支持改名、复制 / 粘贴导入、上下移；新增「切换到下一套 / 上一套预设」快捷键，桌面版默认 `Ctrl/Cmd + ↓` 与 `Ctrl/Cmd + ↑`，可在 DSH 快捷键设置改绑。
+- **搜索时也能调序**：↑ / ↓ 只在当前命中的行之间换位。
+- **新按钮汇总**：分页上显示未看过的新按钮数量，点击回到该页。
+- **无障碍**：图标按钮与收纳包关闭按钮补上 `aria-label`。
+- **多窗口同步**：多开 DSH 页面时，任一边改动布局，另一边立即跟上。
+
+### 修复
+
+- **0.3.0-rc.1 上官方「代码评审」被当成第三方**：官方身份改按注册方包名判，`@deepseek-ai/` 一律算官方，读不到包名的老宿主仍用内置名单兜底。
+- **0.3.0-rc.1 上左侧边栏的行从设置页和「更多」菜单里消失**：宿主不再给行挂出口，改为把行所在的包裹层当作一行。
+- **读不到界面名字时显示成 `Nv`**：改用 Loader 包名兜底。
+
 ## [1.3.3] - 2026-11-12
 
 ### 修复
@@ -225,6 +242,7 @@
 - 官方 / 第三方分类依赖内置 id 白名单，因为槽位条目没有可靠的来源字段；任何行都可以在设置页手动改判。
 - 「收纳」不是卸载；被收纳的按钮只是隐藏，其插件仍在运行。
 
+[1.3.4]: https://github.com/var-lin/dsh-plugin-layout-organizer/releases/tag/v1.3.4
 [1.3.3]: https://github.com/var-lin/dsh-plugin-layout-organizer/releases/tag/v1.3.3
 [1.3.2]: https://github.com/var-lin/dsh-plugin-layout-organizer/releases/tag/v1.3.2
 [1.3.1]: https://github.com/var-lin/dsh-plugin-layout-organizer/releases/tag/v1.3.1
